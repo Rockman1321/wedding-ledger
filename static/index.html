@@ -347,6 +347,8 @@
   .wa-email-snippet { font-size: 0.8438rem; color: var(--text-secondary); margin: 4px 0 6px; }
   .wa-email-actions { display: flex; gap: 12px; flex-wrap: wrap; }
   .wa-email-actions .btn-small { color: var(--accent); }
+  .wa-email-dismissed { margin-top: 8px; }
+  .wa-email-dismissed summary { font-size: 0.75rem; color: var(--text-dim); cursor: pointer; padding: 6px 0; }
 
   .vl-tour-notes { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--accent-border); }
   .vl-tour-note { padding: 8px 0; border-bottom: 1px solid rgba(139,170,184,0.06); }
@@ -1101,7 +1103,7 @@
       <p class="help-body"><strong>Site review</strong> reads a vendor's own website for you. Use <strong>Review site</strong> in a vendor's Details, or <strong>Compare sites</strong> to review a whole category and see packages, prices and details side by side. It reads up to 8 pages per site, slowly and politely, so allow a few minutes per vendor. Prices come from a plain text search, so they're shown with the words around them. Check what they're for, because a site's lowest price may not be a wedding price. If a site has price lists for different years, each is labeled and the comparison leads with your wedding year. Everything the AI adds has to match the page word for word, and anything not on the site shows as "Not listed", which makes a handy list of questions to ask. Some sites refuse automated reading; for those, copy the page text from your browser and use <strong>Paste page text</strong>. Nothing is saved to the vendor until you press Save.</p>
       <p class="help-body"><strong>Price sheets</strong> lays a category's prices out like a spreadsheet (caterers unless you've picked another category). Each line is one price: per person, per child, each or per hour, a flat fee, or a percentage charge. Put lines under an option like Plated, Family style, Buffet or a package name, and every option gets its own total. A line with no option counts toward every option, so that's where a bartender, cake cutting fee or service charge goes. Totals follow your guest list live: everyone who hasn't declined, attending only, everyone, or a custom number to try out "what if we had 150?". Once an option has a child's price, "per person" counts adults only. A per-person line's "min." is the vendor's minimum guest count, and you're charged for at least that many. Service charges are a percentage of the subtotal, and anything named tax is charged on the subtotal plus service charges. Untick a line to leave it out, for example when a menu lists a choice of entrées. <strong>Upload menu or pricing</strong> takes a PDF or photo. Your local AI lists the prices it finds, keeps only prices that are actually printed in the file, and waits for you to tick what to add. Menus designed as images may not have readable text; type those in. If a vendor's site links to PDFs, <strong>Review site</strong> lists them, and <strong>Add to price sheets</strong> downloads one for you, in the vendor's Details or right in the price sheet panel.</p>
       <p class="help-body">If a vendor has a physical shop you might visit (a florist, a bakery, a bridal shop), fill in <strong>Address</strong> and <strong>Hours</strong> so you know when they're open. If someone from a vendor is staying for the reception and needs a seat, usually a photographer, videographer, DJ/band, or officiant, check <strong>"Needs a seat at the reception"</strong> on their form. That's what makes them show up on the Seating tab. It's checked by default for those categories, but you can change it per vendor.</p>
-      <p class="help-body" data-feature="emailSync"><strong>Sync vendor emails</strong> (also on the Venues tab as "Sync venue emails" — either button runs the same check) runs by itself every 15 minutes, and the button checks right away. It reads recent messages from the shared mailbox and matches them to vendors and venues by email address, Reply-To, or exact sender display name (see Venues above for what that last one is for — same platforms, same fix, no separate setup for Vendors). It also keeps a thread together and notices a vendor's or venue's name in the subject or body. Real-looking mail from anyone else appears on the Dashboard under "Emails to place," where you pick who it belongs to; newsletters and login codes are skipped. When it finds a match, the local AI model suggests a status update and/or a proposed appointment, shown under that card's Details as "Recent email activity." Nothing changes on its own — accept a suggestion to actually apply it, or dismiss it. Read-only against the mailbox: this never sends anything.</p>
+      <p class="help-body" data-feature="emailSync"><strong>Sync vendor emails</strong> (also on the Venues tab as "Sync venue emails" — either button runs the same check) runs by itself every 15 minutes, and the button checks right away. It reads recent messages from the shared mailbox and matches them to vendors and venues by email address, Reply-To, or exact sender display name (see Venues above for what that last one is for — same platforms, same fix, no separate setup for Vendors). It also keeps a thread together and notices a vendor's or venue's name in the subject or body. Real-looking mail from anyone else appears on the Dashboard under "Emails to place," where you pick who it belongs to; newsletters and login codes are skipped. When it finds a match, the local AI model suggests a status update and/or a proposed appointment, shown under that card's Details as "Recent email activity." Nothing changes on its own — accept a suggestion to actually apply it, or dismiss it. Dismissed emails fold away under "Dismissed" on the same card, where "Undo dismiss" brings one back. Read-only against the mailbox: this never sends anything.</p>
       <p class="help-body">Each vendor and venue card also shows a second badge next to its status — <strong>"Waiting on vendor,"</strong> <strong>"Needs your response,"</strong> or <strong>"In progress."</strong> This is separate from Status (which tracks the overall funnel — booked, declined, etc.) and answers "whose turn is it right now." It updates itself from synced email automatically (whoever sent the last message, that's who the other side is waiting on), and you can also set it by hand when logging a phone/in-person contact — whichever happened more recently wins, so there's nothing to keep in sync manually.</p>
     </div>
 
@@ -1578,7 +1580,8 @@
 
   function venueEmailActivityHtml(v) {
     const entries = venueEmailActivity[v.id] || [];
-    if (!entries.length) return '';
+    const dismissed = venueDismissedEmails[v.id] || [];
+    if (!entries.length && !dismissed.length) return '';
     const rows = entries.map((e) => {
       const appt = e.suggestedAppointment;
       const apptLabel = appt ? (appt.title || 'Appointment') + (appt.dateTimeGuess ? ' · ' + fmtDateTime(new Date(appt.dateTimeGuess).getTime()) : '') : '';
@@ -1594,7 +1597,7 @@
     }).join('');
     return `<div class="wa-email-activity">` +
       `<span class="wa-detail-label">Recent email activity</span>` +
-      rows +
+      rows + dismissedEmailsHtml(dismissed, 'venue') +
     `</div>`;
   }
 
@@ -1891,6 +1894,7 @@
       if (e.target.classList.contains('accept-status-btn')) respondToEmailActivity(e.target.dataset.email, 'accept-status');
       if (e.target.classList.contains('accept-appointment-btn')) respondToEmailActivity(e.target.dataset.email, 'accept-appointment');
       if (e.target.classList.contains('dismiss-email-btn')) respondToEmailActivity(e.target.dataset.email, 'dismiss');
+      if (e.target.classList.contains('undo-dismiss-email-btn')) respondToEmailActivity(e.target.dataset.email, 'undo-dismiss');
     }
     if (e.target.classList.contains('del-tour-note')) {
       deleteTourNote(e.target.dataset.venue, e.target.dataset.note);
@@ -2474,7 +2478,8 @@
 
   function vendorEmailActivityHtml(v) {
     var entries = vendorEmailActivity[v.id] || [];
-    if (!entries.length) return '';
+    var dismissed = vendorDismissedEmails[v.id] || [];
+    if (!entries.length && !dismissed.length) return '';
     var rows = entries.map(function (e) {
       var appt = e.suggestedAppointment;
       var apptLabel = appt ? (appt.title || 'Appointment') + (appt.dateTimeGuess ? ' · ' + fmtDateTime(new Date(appt.dateTimeGuess).getTime()) : '') : '';
@@ -2490,7 +2495,7 @@
     }).join('');
     return '<div class="wa-email-activity">' +
       '<span class="wa-detail-label">Recent email activity</span>' +
-      rows +
+      rows + dismissedEmailsHtml(dismissed, 'vendor') +
     '</div>';
   }
 
@@ -3218,6 +3223,7 @@
     if (t.classList.contains('accept-status-btn')) respondToEmailActivity(t.dataset.email, 'accept-status');
     if (t.classList.contains('accept-appointment-btn')) respondToEmailActivity(t.dataset.email, 'accept-appointment');
     if (t.classList.contains('dismiss-email-btn')) respondToEmailActivity(t.dataset.email, 'dismiss');
+    if (t.classList.contains('undo-dismiss-email-btn')) respondToEmailActivity(t.dataset.email, 'undo-dismiss');
     if (t.dataset.logContact) {
       var vendorId = t.dataset.logContact;
       var method = document.querySelector('select[data-contact-method="' + vendorId + '"]').value;
@@ -3234,6 +3240,19 @@
       loadSiteReviews(),
       loadPriceLines()
     ]).then(function () { renderVendors(); if (!priceEditing()) renderPricePanel(); });
+  }
+
+  // Dismissed emails stay on the card, folded away, so a dismissal can be undone.
+  function dismissedEmailsHtml(list, who) {
+    if (!list.length) return '';
+    return '<details class="wa-email-dismissed"><summary>Dismissed (' + list.length + ')</summary>' +
+      list.map(function (e) {
+        return '<div class="wa-email-entry">' +
+          '<div class="wa-email-meta">' + fmtDate(e.receivedAt) + ' · ' + (e.direction === 'sent' ? 'you → ' + who : who + ' → you') + ' · ' + escapeHtml(e.subject || '(no subject)') + '</div>' +
+          '<div class="wa-email-actions"><button type="button" class="btn-small undo-dismiss-email-btn" data-email="' + e.id + '">Undo dismiss</button></div>' +
+        '</div>';
+      }).join('') +
+    '</details>';
   }
 
   function respondToEmailActivity(emailId, action) {
@@ -3337,19 +3356,27 @@
   // Loaded once after a sync (or on tab load) rather than per-card-expand,
   // so opening Details never waits on a network round trip.
   var vendorEmailActivity = {};
+  var vendorDismissedEmails = {};
   function loadVendorEmailActivity() {
     return Promise.all(vendors.map(function (v) {
       return fetch('/api/vendors/' + v.id + '/email-activity').then(function (res) { return res.json(); })
-        .then(function (rows) { vendorEmailActivity[v.id] = rows.filter(function (r) { return !r.reviewed; }); })
-        .catch(function () { vendorEmailActivity[v.id] = []; });
+        .then(function (rows) {
+          vendorEmailActivity[v.id] = rows.filter(function (r) { return !r.reviewed; });
+          vendorDismissedEmails[v.id] = rows.filter(function (r) { return r.dismissed; });
+        })
+        .catch(function () { vendorEmailActivity[v.id] = []; vendorDismissedEmails[v.id] = []; });
     })).then(renderVendors);
   }
   var venueEmailActivity = {};
+  var venueDismissedEmails = {};
   function loadVenueEmailActivity() {
     return Promise.all(venues.map(function (v) {
       return fetch('/api/venues/' + v.id + '/email-activity').then(function (res) { return res.json(); })
-        .then(function (rows) { venueEmailActivity[v.id] = rows.filter(function (r) { return !r.reviewed; }); })
-        .catch(function () { venueEmailActivity[v.id] = []; });
+        .then(function (rows) {
+          venueEmailActivity[v.id] = rows.filter(function (r) { return !r.reviewed; });
+          venueDismissedEmails[v.id] = rows.filter(function (r) { return r.dismissed; });
+        })
+        .catch(function () { venueEmailActivity[v.id] = []; venueDismissedEmails[v.id] = []; });
     })).then(renderList);
   }
 

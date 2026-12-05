@@ -538,6 +538,13 @@ def init_db():
     if "email" not in existing_member_cols:
         conn.execute("ALTER TABLE guest_members ADD COLUMN email TEXT")
 
+    # "reviewed" is also set by accepting a suggestion, so a dismissal gets its
+    # own flag: only a dismissed email can be brought back. Emails dismissed
+    # before this column existed can't be told apart and stay as they are.
+    existing_synced_cols = [row[1] for row in conn.execute("PRAGMA table_info(synced_emails)").fetchall()]
+    if "dismissed" not in existing_synced_cols:
+        conn.execute("ALTER TABLE synced_emails ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0")
+
     # Migrate venues tables created before tier/travel columns existed.
     existing_cols = [row[1] for row in conn.execute("PRAGMA table_info(venues)").fetchall()]
     if "tier" not in existing_cols:
@@ -1767,6 +1774,7 @@ def synced_email_row_to_dict(row: sqlite3.Row) -> dict:
         "suggestedStatus": row["suggested_status"],
         "suggestedAppointment": json.loads(row["suggested_appointment_json"]) if row["suggested_appointment_json"] else None,
         "reviewed": bool(row["reviewed"]),
+        "dismissed": bool(row["dismissed"]),
         "dateAdded": row["date_added"],
     }
 
@@ -2158,10 +2166,22 @@ def dismiss_email_activity(email_id: str):
     if not conn.execute("SELECT id FROM synced_emails WHERE id=?", (email_id,)).fetchone():
         conn.close()
         raise HTTPException(status_code=404, detail="Not found")
-    conn.execute("UPDATE synced_emails SET reviewed=1 WHERE id=?", (email_id,))
+    conn.execute("UPDATE synced_emails SET reviewed=1, dismissed=1 WHERE id=?", (email_id,))
     conn.commit()
     conn.close()
     return {"dismissed": email_id}
+
+
+@app.post("/api/email-activity/{email_id}/undo-dismiss")
+def undo_dismiss_email_activity(email_id: str):
+    """Puts a dismissed email back up for review, suggestions and all."""
+    conn = get_db()
+    changed = conn.execute("UPDATE synced_emails SET reviewed=0, dismissed=0 WHERE id=? AND dismissed=1", (email_id,)).rowcount
+    conn.commit()
+    conn.close()
+    if not changed:
+        raise HTTPException(status_code=404, detail="That email isn't dismissed.")
+    return {"restored": email_id}
 
 
 # ==================== Appointments (Schedule) ====================
